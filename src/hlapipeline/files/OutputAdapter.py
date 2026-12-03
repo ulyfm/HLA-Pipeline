@@ -3,6 +3,8 @@ import os
 import pandas as pd
 from matplotlib.figure import Figure
 
+from hlapipeline import util
+
 
 class OutputAdapter:
     """
@@ -76,13 +78,23 @@ class OutputAdapter:
         print("Union table current length:", len(self._union_table))
         self._union_table = pd.concat([self._union_table, to_add], ignore_index=True)
         print("Union table second length:", len(self._union_table))
+
+        def aggregate_value(values):
+            if values.name == "HLAP_length":
+                numeric_values = pd.to_numeric(values, errors="coerce").dropna().unique()
+                if len(numeric_values) == 1:
+                    return int(numeric_values[0])
+            return util.join_unique_semicolon(values)
+
+        group_columns = ['Allele', 'HLAP_sequence']
+        aggregation = {
+            column: ('sum' if column == 'Count' else aggregate_value)
+            for column in self._union_table.columns
+            if column not in group_columns
+        }
         self._union_table = self._union_table.groupby(
-            ['Allele', 'HLAP_sequence'], as_index=False, sort=False
-        ).agg({
-            'HLAP_master_descriptions': 'first',
-            'HLAP_length': 'first',
-            'Count': 'sum'
-        })
+            group_columns, as_index=False, sort=False, dropna=False
+        ).agg(aggregation)
 
     def append_overview_data(self, overview_data: dict):
         """

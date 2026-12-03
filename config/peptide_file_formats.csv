@@ -1,0 +1,15 @@
+format_id,format_name,internal_name,aliases,required
+1,Proteome Discoverer PeptideGroups,HLAP_sequence,Sequence|Annotated Sequence,yes
+1,Proteome Discoverer PeptideGroups,HLAP_annotated_sequence,Annotated Sequence,no
+1,Proteome Discoverer PeptideGroups,HLAP_RT,RT*,yes
+1,Proteome Discoverer PeptideGroups,HLAP_master_accessions,Master Protein Accessions,yes
+1,Proteome Discoverer PeptideGroups,HLAP_protein_accessions,Protein Accessions,no
+1,Proteome Discoverer PeptideGroups,HLAP_master_descriptions,Master Protein Descriptions,no
+1,Proteome Discoverer PeptideGroups,HLAP_length,Sequence Length|Length|length,no
+2,Report HLA Pep,HLAP_sequence,PEP.StrippedSequence,yes
+2,Report HLA Pep,HLAP_annotated_sequence,PEP.FlankingRegion,no
+2,Report HLA Pep,HLAP_RT,EG.ApexRT,yes
+2,Report HLA Pep,HLAP_master_accessions,PG.ProteinAccessions,yes
+2,Report HLA Pep,HLAP_protein_accessions,PG.ProteinAccessions,no
+2,Report HLA Pep,HLAP_master_descriptions,PG.ProteinDescriptions,no
+2,Report HLA Pep,HLAP_length,Length|Sequence Length|length,no

@@ -1,7 +1,14 @@
 import os
 import re
 
+import matplotlib
+
+# The pipeline renders figures to files and does not need a Matplotlib window.
+# Use a non-interactive backend because the pipeline runs in a worker thread
+# alongside the Tkinter event loop.
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import pandas as pd
 import seaborn as sns
 from palmotif import compute_motif, svg_logo, uniprot_frequency
 
@@ -9,6 +16,8 @@ from hlapipeline import LocalDatabase
 from hlapipeline.defrag import defrag
 from hlapipeline.files.OutputAdapter import OutputAdapter
 from hlapipeline.files.PeptideFileAdapter import PeptideFileAdapter
+from hlapipeline import util
+from hlapipeline.class2.Class2 import Class2
 
 
 class HLAPipeline:
@@ -16,7 +25,14 @@ class HLAPipeline:
     Overall HLA pipeline. Manages data processing steps in order.
     """
 
-    def __init__(self, output: OutputAdapter, peptide_file: PeptideFileAdapter, local_db: LocalDatabase = None) -> None:
+    def __init__(
+        self,
+        output: OutputAdapter,
+        peptide_file: PeptideFileAdapter,
+        local_db: LocalDatabase = None,
+        mhc_class: str = "I",
+        class2_max_clusters: int = 1,
+    ) -> None:
         """
         Constructor. Loads data from the peptide file and records key metadata.
         :param output: the output adapter (where files will be output to)
@@ -27,6 +43,8 @@ class HLAPipeline:
         self.final_row = {}
         self._output = output
         self._peptide_file = peptide_file
+        self._mhc_class = str(mhc_class).upper()
+        self._class2_max_clusters = max(1, int(class2_max_clusters))
         self._data_table = peptide_file.get_dataframe()
         self.final_row['file_name'] = peptide_file.get_file_name()
         self._name_before_group = peptide_file.get_base_name()
@@ -71,13 +89,27 @@ class HLAPipeline:
 
     def remove_duplicates(self):
         """
-        Updates the dataframe to not have any duplicates (keeping only one). Duplicates removed are stored in a backup
-        file.
+        Combines rows with duplicate peptide sequences into one row. Duplicates are stored in a backup file, while
+        non-key fields are retained as unique semicolon-delimited values.
         """
         duplicates = self._data_table.duplicated(subset='HLAP_sequence', keep="last")
         dup_table = self._data_table[duplicates]
         self._output.save_csv_infer_name(dup_table, self._name_before_group, "dup_peptides")
-        nodup_table = self._data_table[~duplicates]
+        grouped = []
+        for sequence, rows in self._data_table.groupby('HLAP_sequence', sort=False, dropna=False):
+            combined = {}
+            for column in self._data_table.columns:
+                if column == 'HLAP_sequence':
+                    combined[column] = sequence
+                elif column == 'HLAP_length':
+                    # Length is derivable from the sequence and must remain numeric for later filtering.
+                    combined[column] = len(str(sequence)) if not pd.isna(sequence) else 0
+                elif column == 'HLAP_fragment':
+                    combined[column] = bool(rows[column].fillna(False).astype(bool).any())
+                else:
+                    combined[column] = util.join_unique_semicolon(rows[column])
+            grouped.append(combined)
+        nodup_table = pd.DataFrame(grouped, columns=self._data_table.columns)
         self.final_row['duplicate_count'] = self._data_table.shape[0] - nodup_table.shape[0]
         print("Removing", self.final_row['duplicate_count'], "peptides with duplicate sequences")
         self.final_row['total_peptides'] = nodup_table.shape[0]
@@ -115,13 +147,10 @@ class HLAPipeline:
 
     def identify_cotransduced(self, peptide: str = ''):
         """
-        Queries the user for a search term for con-transduced peptides and then saves the search results to the final
-        table.
-        :param peptide: an optional pre-entered peptide to use instead of user input.
+        Searches for co-transduced peptides and saves the search results to the final table.
+        An empty value means that no co-transduced search was requested.
+        :param peptide: search term supplied by the GUI.
         """
-        if peptide == '':
-            print("Co-transduced peptides - comma separated? (enter to skip)")
-            peptide = input("> ")
         if peptide != '' and peptide != 'none':
             if "," in peptide:
                 peptide_spl = peptide.split(",")
@@ -155,10 +184,7 @@ class HLAPipeline:
                 return False
             match_pept = match_pept.lower()
             data_pep_spl = []
-            try:
-                data_pep_spl = data_pept.split(";")
-            except AttributeError:
-                print("Data is invalid, skipping match row", data_pept)
+            data_pep_spl = util.split_semicolon_values(data_pept)
             for i in range(0, len(data_pep_spl)):
                 if bool(re.fullmatch(match_pept, _clean_peptide(data_pep_spl[i], match_pept))):
                     return True
@@ -175,7 +201,7 @@ class HLAPipeline:
         match_dict = {}
         for row in list_match:
             for i in range(1, 4):
-                data_pep_spl = row[i].split(";")
+                data_pep_spl = util.split_semicolon_values(row[i])
                 for pep in data_pep_spl:
                     pep = pep.strip()
                     if bool(re.fullmatch(peptide, _clean_peptide(pep, peptide))):
@@ -211,39 +237,52 @@ class HLAPipeline:
             logo_dir = self._output.init_logo_directory(self._name_before_group)
             svg_logo(motif, os.path.join(logo_dir, str(i) + "mer_logo.svg"), color_scheme='chemistry')
 
+    def _generate_class2_logos(self):
+        """Cluster and align variable-length class-II peptides before logo generation."""
+        sequences = self._data_table['HLAP_sequence'].tolist()
+        clusters = Class2(sequences, max_clusters=self._class2_max_clusters).align()
+        if not clusters:
+            print("Skipping class II logos: no valid peptides contain a 9-aa core.")
+            return
+        logo_dir = self._output.init_logo_directory(self._name_before_group)
+        for cluster_number, aligned_sequences in clusters.items():
+            motif = compute_motif(aligned_sequences, reference_freqs=uniprot_frequency)
+            motif = motif.rename(columns=dict(zip(range(9), range(1, 10))))
+            output_name = f"class2_9mer_cluster_{cluster_number}_logo.svg"
+            svg_logo(motif, os.path.join(logo_dir, output_name), color_scheme='chemistry')
+
     def _db_data(self):
         """
         Appends ProteinAtlas / Gene Ontology data to the pipeline table by left joining on accession codes.
-        For accession codes with multiple elements separated by semicolons, additional columns will be generated
-        up to the specified depth. For example, if there are three accession codes (e.g. "ABCD; EFGH; IJKL") and a
-        depth of 2, the data table will have the PA/GO data for ABCD and EFGH, appended as columns with suffixes _0
-        and _1, in order.
+        For accession codes with multiple elements separated by semicolons, each accession is annotated and the
+        resulting database values are recombined as unique semicolon-delimited values on the original peptide row.
         """
         if not self._db_access:
             print("Skipping 3rd party database addition features.")
             return
-        self._data_table['HLAP_accession'] = self._data_table['HLAP_master_accessions']
-        self._data_table = self._data_table.fillna('')
+        self._data_table = self._data_table.copy()
+        self._data_table['HLAP_accession'] = self._data_table['HLAP_master_accessions'].fillna('')
+        database_table = self._db_access.get_table().copy()
+        database_columns = [column for column in database_table.columns if column != 'Accession']
+        expanded_rows = []
+        for row_id, row in self._data_table.reset_index(drop=True).iterrows():
+            accessions = util.split_semicolon_values(row['HLAP_accession']) or ['']
+            for accession in accessions:
+                expanded_rows.append({'_hlap_row_id': row_id, '_db_accession': accession})
+        accession_rows = pd.DataFrame(expanded_rows)
+        annotations = accession_rows.merge(
+            database_table, left_on='_db_accession', right_on='Accession', how='left'
+        )
+        annotation_values = annotations.groupby('_hlap_row_id', sort=False)[database_columns].agg(
+            util.join_unique_semicolon
+        )
+        data = self._data_table.reset_index(drop=True)
+        for column in database_columns:
+            data[column] = annotation_values[column].reindex(data.index, fill_value='')
+        self._data_table = data
 
-        def _split_accession(acc_list: str, index: int):
-            """
-            Utility method to split accessions. The accession code at the given index is returned.
-            (for future: spaces can be problematic -- could also do .strip instead of splitting by "; ")
-            :param acc_list: string list of accession codes to split.
-            :param index: the index of the accession code to pull from the string.
-            :return: the accession code at the given index.
-            """
-            spl = acc_list.split("; ")
-            if index < len(spl):
-                return spl[index]
-            else:
-                return ''
-
-        self._data_table = self._data_table.merge(self._db_access.get_table(), left_on='HLAP_accession',
-                                                  right_on='Accession', how='left',
-                                                  suffixes=(None, "_DB"))
-
-    def get_result(self, skip_cleanup: bool, skip_cotransduced: bool, assumecotransduced: bool, skip_dataviz: bool,
+    def get_result(self, remove_duplicates: bool = True, remove_sp: bool = True,
+                   remove_fragments: bool = True, generate_length_piecharts: bool = True,
                    cotransduced_peptide='', database_features=False) -> dict:
         """
         Retrieve the final metadata row. This includes things such as name, date, the numbers of peptides excluded,
@@ -252,26 +291,29 @@ class HLAPipeline:
         :return: the final metadata row (dict) as constructed by this pipeline.
         """
         print("File contains", len(self._data_table), "peptides")
-        if not skip_cleanup:
+        if remove_sp:
             self.remove_sp()
+        if remove_fragments:
             self.remove_frag()
+        if remove_duplicates:
             self.remove_duplicates()
-        if assumecotransduced:
-            self._process_cotrans_peptide(self._peptide_file.get_cotransduced(), 0)
         self._output.save_csv_infer_name(self._data_table, self._name_before_group, "dupRM_fragRM_spRM_peptides")
         if database_features:
             self._db_data()
-        # Double check AGAIN that there aren't duplicates
-        assert len(self._data_table) == len(self._data_table.drop_duplicates(subset="HLAP_sequence"))
+        # Duplicate removal is optional; only enforce uniqueness when it was requested.
+        if remove_duplicates:
+            assert len(self._data_table) == len(self._data_table.drop_duplicates(subset="HLAP_sequence"))
         self._output.save_csv_infer_name(self._data_table, self._name_before_group, "final_peptides")
         self._output.save_csv_infer_name(self._data_table[(self._data_table['HLAP_length'] >= 8)
                                          & (self._data_table['HLAP_length'] <= 14)],
                                          self._name_before_group, "final_peptides_8-14")
-        if not skip_cotransduced:
-            self.identify_cotransduced(cotransduced_peptide)
-        if not skip_dataviz:
+        self.identify_cotransduced(cotransduced_peptide)
+        if generate_length_piecharts:
             self._generate_mers_piechart()
-            self._generate_logos()
+            if self._mhc_class == "II":
+                self._generate_class2_logos()
+            else:
+                self._generate_logos()
         return self.final_row
 
     def get_data_table(self):

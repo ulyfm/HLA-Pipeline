@@ -88,6 +88,18 @@ To update the locally stored databases, use the `--updatedb` argument the next t
 
 As discussed earlier, the program takes PeptideGroups output files from ProteomeDiscoverer and further processes them.
 
+### Graphical interface
+
+After installation, launch the basic graphical interface with:
+
+```commandline
+hla-pipeline-gui
+```
+
+The `hla-pipeline` command opens the same interface. The File Import section lists every matching file and lets you edit its HLA allele and co-transduced protein search term directly in the table.
+
+If the GUI reports `No module named tkinter`, select the Python interpreter used to install HLA-Pipeline in VS Code (`Python: Select Interpreter`). Tkinter must be installed for that same interpreter; it is not installed by pip. On macOS, the Python.org installer includes Tk, while some other Python distributions require their matching Tcl/Tk package to be installed separately. The selected interpreter must also have the project dependencies, including pandas.
+
 The basic process is:
 1. Loading the relevant files
 2. Additional filtering (duplicates, fragments, and 'sp' peptides)

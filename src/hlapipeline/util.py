@@ -3,6 +3,28 @@ import numpy as np
 import pandas as pd
 
 
+def split_semicolon_values(value) -> list[str]:
+    """Return non-empty values from a semicolon-delimited field."""
+    if value is None or pd.isna(value):
+        return []
+    values = []
+    for part in str(value).split(";"):
+        part = part.strip()
+        if part and part.lower() not in {"nan", "none", "<na>"} and part not in values:
+            values.append(part)
+    return values
+
+
+def join_unique_semicolon(values) -> str:
+    """Combine scalar or semicolon-delimited values without losing unique entries."""
+    combined = []
+    for value in values:
+        for part in split_semicolon_values(value):
+            if part not in combined:
+                combined.append(part)
+    return "; ".join(combined)
+
+
 def save_csv(table: pd.DataFrame, main_dir: str, folder_name: str, file_name: str) -> None:
     """
     Helper function to save a file according to the following format:

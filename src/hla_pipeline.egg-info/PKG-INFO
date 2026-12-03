@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: hla-pipeline
+Version: 1.3
+License-File: LICENSE
+Requires-Dist: pandas>=2.0.0
+Requires-Dist: numpy>=1.19.0
+Requires-Dist: matplotlib>=3.5.0
+Requires-Dist: seaborn>=0.13.2
+Requires-Dist: palmotif>=0.4
+Requires-Dist: platformdirs>=4.2.1
+Dynamic: license-file

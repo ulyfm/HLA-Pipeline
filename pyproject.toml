@@ -16,3 +16,4 @@ dependencies = [
 
 [project.scripts]
 hla-pipeline = "hlapipeline.main:main"
+hla-pipeline-gui = "hlapipeline.gui:launch_gui"

@@ -3,11 +3,19 @@ import urllib.request
 import pandas as pd
 import platformdirs
 
+from hlapipeline import util
+
 
 class LocalDatabase:
     appname = "HLA-Pipeline"
 
-    def __init__(self, force_update: bool, db_loc: bool):
+    @classmethod
+    def default_database_path(cls):
+        return os.path.join(
+            platformdirs.user_data_dir(cls.appname), "go_db_local", "go_cc_table.csv"
+        )
+
+    def __init__(self, force_update: bool, db_loc: bool = False, database_path=None):
         """
         Initializes local db access (table stored in memory for convenience/speed). If a cached file exists, no
         downloads will occur. Otherwise, the updated files will automatically be downloaded and parsed.
@@ -15,20 +23,21 @@ class LocalDatabase:
         :param db_loc: whether to print the location of the database files AND THEN EXIT THE ENTIRE PROGRAM (!)
         """
         self._force_update = force_update
-        user_data_folder = platformdirs.user_data_dir(self.appname)
-        if not os.path.exists(user_data_folder):
-            os.mkdir(user_data_folder)
-        self._db_folder = os.path.join(user_data_folder, 'go_db_local')
-        if not os.path.exists(self._db_folder):
-            os.mkdir(self._db_folder)
+        if database_path:
+            self._aggregate_path = os.path.abspath(database_path)
+            self._db_folder = os.path.dirname(self._aggregate_path) or "."
+        else:
+            self._aggregate_path = self.default_database_path()
+            self._db_folder = os.path.dirname(self._aggregate_path)
+        os.makedirs(self._db_folder, exist_ok=True)
         if db_loc:
-            print(os.path.abspath(os.path.join(self._db_folder, "go_cc_table.csv")))
+            print(os.path.abspath(self._aggregate_path))
             exit(0)
-        if not os.path.exists(os.path.join(self._db_folder, "go_cc_table.csv")) or force_update:
+        if not os.path.exists(self._aggregate_path) or force_update:
             self._go_table = pd.DataFrame()
             self.update_db()
         else:
-            self._go_table = pd.read_csv(os.path.join(self._db_folder, "go_cc_table.csv"), index_col=0)
+            self._go_table = pd.read_csv(self._aggregate_path, index_col=0)
 
     def update_db(self):
         """
@@ -61,9 +70,9 @@ class LocalDatabase:
         self._go_table = pd.concat([ensembl_subset, no_ensembl_subset], ignore_index=True)
         print(self._go_table[self._go_table['Accession'] == 'L0R8F8'].to_string())
         pa_rna_table = self._parse_pa_hek293_ntpm()
-        # Design choice: for nTPM, some protein atlas results can have multiple (why?) so we pick the max...
+        # Preserve all reported nTPM values when multiple rows exist for one gene.
         pa_rna_table = pa_rna_table.groupby(['Gene name'], as_index=False).agg({
-            'nTPM': 'max'
+            'nTPM': util.join_unique_semicolon
         })
         self._go_table = self._go_table.merge(pa_rna_table, left_on='Gene', right_on='Gene name', how="left")
         self._go_table = self._go_table.drop('Gene name', axis=1)
@@ -106,7 +115,7 @@ class LocalDatabase:
         
         # To eliminate duplicate accessions, all data is merged semicolon-separated.
         self._go_table = self._go_table.groupby(['Accession'], as_index=False).agg(existing_agg)
-        self._go_table.to_csv(os.path.join(self._db_folder, "go_cc_table.csv"))
+        self._go_table.to_csv(self._aggregate_path)
         print("Local database: local files updated.")
 
     def _parse_go_obo(self) -> pd.DataFrame:
@@ -281,7 +290,9 @@ class LocalDatabase:
             sep='\t',
             dtype=str
         )
-        tau_data = tau_data.drop_duplicates(subset="Gene") # TODO: is this necessary? what should the tiebreaker be?
+        tau_data = tau_data.groupby(['Gene'], as_index=False).agg({
+            column: util.join_unique_semicolon for column in tau_data.columns if column != 'Gene'
+        })
         return tau_data
 
     def get_table(self):
