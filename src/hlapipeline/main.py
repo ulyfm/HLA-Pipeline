@@ -40,6 +40,7 @@ def run_pipeline(args, log=print):
             local_db,
             mhc_class=file_spec.get('mhc_class', 'I'),
             class2_max_clusters=getattr(args, 'class2_max_clusters', 1),
+            class2_frame_size=getattr(args, 'class2_frame_size', 9),
         )
         log("File loaded.")
         result = pipeline.get_result(

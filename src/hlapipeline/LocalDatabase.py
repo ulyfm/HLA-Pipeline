@@ -15,6 +15,12 @@ class LocalDatabase:
             platformdirs.user_data_dir(cls.appname), "go_db_local", "go_cc_table.csv"
         )
 
+    @classmethod
+    def database_exists(cls, database_path=None):
+        """Return whether the aggregated cached database table is present."""
+        path = database_path or cls.default_database_path()
+        return os.path.isfile(os.path.abspath(path))
+
     def __init__(self, force_update: bool, db_loc: bool = False, database_path=None):
         """
         Initializes local db access (table stored in memory for convenience/speed). If a cached file exists, no

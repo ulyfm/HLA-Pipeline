@@ -49,6 +49,19 @@ pip3 install .
 ```
 Now you should be able to use the HLA-Pipeline tool from any directory by writing `hla-pipeline`.
 
+#### macOS automated install
+
+On macOS, the included installer sets up Homebrew, a compatible Python version,
+Tkinter, native build tools, a project virtual environment, and all Python dependencies:
+
+```commandline
+cd HLA-Pipeline
+./install-macos.sh
+```
+
+Open a new Terminal window after installation, then launch the graphical interface with
+`hla-pipeline-gui`. The installer supports both Intel and Apple Silicon Macs.
+
 ### Not working as a command (not on PATH)
 
 It is possible that you will see a warning like:

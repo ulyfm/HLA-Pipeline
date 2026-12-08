@@ -179,6 +179,18 @@ class PipelineGUI:
             textvariable=self.option_vars["class2_max_clusters"],
         ).grid(row=7, column=1, sticky="w", pady=(6, 2))
 
+        ttk.Label(section, text="Class II alignment frame size").grid(
+            row=8, column=0, sticky="w", padx=(0, 8), pady=(2, 2)
+        )
+        self.option_vars["class2_frame_size"] = tk.IntVar(value=9)
+        tk.Spinbox(
+            section,
+            from_=2,
+            to=50,
+            width=5,
+            textvariable=self.option_vars["class2_frame_size"],
+        ).grid(row=8, column=1, sticky="w", pady=(2, 2))
+
     def _output_path_row(self, parent, row, label, name, default, directory=False, save_file=False):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=3)
         self.path_vars[name] = tk.StringVar(value=default)
@@ -611,6 +623,7 @@ class PipelineGUI:
             remove_fragments=self.option_vars["remove_fragments"].get(),
             generate_length_piecharts=self.option_vars["generate_length_piecharts"].get(),
             class2_max_clusters=self.option_vars["class2_max_clusters"].get(),
+            class2_frame_size=self.option_vars["class2_frame_size"].get(),
         )
 
     def _start(self):
@@ -619,6 +632,21 @@ class PipelineGUI:
         except ValueError as error:
             messagebox.showerror("Invalid settings", str(error))
             return
+        if args.database:
+            if not args.database_path:
+                messagebox.showerror(
+                    "Invalid settings", "Choose a location for the cached database file."
+                )
+                return
+            if not LocalDatabase.LocalDatabase.database_exists(args.database_path):
+                download = messagebox.askyesno(
+                    "Database download required",
+                    "The cached database table (go_cc_table.csv) was not found.\n\n"
+                    "Run the database download feature now?",
+                )
+                if download:
+                    self._start_database_update()
+                return
         if args.missing_alleles:
             files = "\n".join("• " + path for path in args.missing_alleles)
             proceed = messagebox.askyesno(

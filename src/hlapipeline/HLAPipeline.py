@@ -32,6 +32,7 @@ class HLAPipeline:
         local_db: LocalDatabase = None,
         mhc_class: str = "I",
         class2_max_clusters: int = 1,
+        class2_frame_size: int = 9,
     ) -> None:
         """
         Constructor. Loads data from the peptide file and records key metadata.
@@ -45,6 +46,7 @@ class HLAPipeline:
         self._peptide_file = peptide_file
         self._mhc_class = str(mhc_class).upper()
         self._class2_max_clusters = max(1, int(class2_max_clusters))
+        self._class2_frame_size = max(2, int(class2_frame_size))
         self._data_table = peptide_file.get_dataframe()
         self.final_row['file_name'] = peptide_file.get_file_name()
         self._name_before_group = peptide_file.get_base_name()
@@ -240,15 +242,25 @@ class HLAPipeline:
     def _generate_class2_logos(self):
         """Cluster and align variable-length class-II peptides before logo generation."""
         sequences = self._data_table['HLAP_sequence'].tolist()
-        clusters = Class2(sequences, max_clusters=self._class2_max_clusters).align()
+        clusters = Class2(
+            sequences,
+            motif_length=self._class2_frame_size,
+            max_clusters=self._class2_max_clusters,
+        ).align()
         if not clusters:
-            print("Skipping class II logos: no valid peptides contain a 9-aa core.")
+            print(
+                "Skipping class II logos: no valid peptides contain a "
+                f"{self._class2_frame_size}-aa core."
+            )
             return
         logo_dir = self._output.init_logo_directory(self._name_before_group)
         for cluster_number, aligned_sequences in clusters.items():
             motif = compute_motif(aligned_sequences, reference_freqs=uniprot_frequency)
-            motif = motif.rename(columns=dict(zip(range(9), range(1, 10))))
-            output_name = f"class2_9mer_cluster_{cluster_number}_logo.svg"
+            frame_size = self._class2_frame_size
+            motif = motif.rename(
+                columns=dict(zip(range(frame_size), range(1, frame_size + 1)))
+            )
+            output_name = f"class2_{frame_size}mer_cluster_{cluster_number}_logo.svg"
             svg_logo(motif, os.path.join(logo_dir, output_name), color_scheme='chemistry')
 
     def _db_data(self):
